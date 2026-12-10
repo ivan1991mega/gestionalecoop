@@ -24,6 +24,9 @@ app.use((req, res, next) => {
    Personalizzabili con le variabili AUTH_USER / AUTH_PASS su Railway. */
 const AUTH_USER = process.env.AUTH_USER || "admin";
 const AUTH_PASS = process.env.AUTH_PASS || "admin";
+
+// Test: se "true", le vendite possono portare la giacenza sotto zero.
+const ALLOW_NEGATIVE_STOCK = process.env.ALLOW_NEGATIVE_STOCK === "true";
 // segreto per firmare i token; se non impostato ne genera uno a runtime
 const SECRET = process.env.AUTH_SECRET || crypto.randomBytes(32).toString("hex");
 
@@ -129,6 +132,34 @@ app.post("/api/reset", async (req, res) => {
       return r.rowCount;
     });
     res.json({ archived: out });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* ---------------- configurazione ---------------- */
+app.get("/api/config", (_req, res) => res.json({ allowNegativeStock: ALLOW_NEGATIVE_STOCK }));
+
+/* ---------------- test: imposta tutte le giacenze ----------------
+   Porta la giacenza di tutti gli articoli attivi al valore indicato (es. 100),
+   registrando una rettifica per ciascuno. Richiede conferma "IMPOSTA TUTTO". */
+app.post("/api/stock/set-all", async (req, res) => {
+  const { value, confirm } = req.body || {};
+  if (confirm !== "IMPOSTA TUTTO") {
+    return res.status(400).json({ error: "Conferma non valida: scrivi IMPOSTA TUTTO" });
+  }
+  const v = Number(value);
+  if (!Number.isFinite(v)) return res.status(400).json({ error: "Valore non valido" });
+  try {
+    const out = await tx(async (c) => {
+      const batch = await nextBatch(c);
+      await c.query(
+        `INSERT INTO movements (product_id, code, descr, kind, qty, stock_after, unit_cost, unit_price, note, batch_id)
+         SELECT id, code, descr, 'rettifica', $1::numeric - stock, $1::numeric, cost, price, 'Impostazione giacenza (test)', $2
+         FROM products WHERE archived = FALSE AND stock <> $1::numeric`, [v, batch]);
+      const r = await c.query(
+        "UPDATE products SET stock = $1::numeric, updated_at = now() WHERE archived = FALSE", [v]);
+      return r.rowCount;
+    });
+    res.json({ updated: out });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -309,7 +340,7 @@ app.post("/api/sales", async (req, res) => {
         if (!p) throw new Error("Prodotto non trovato: " + it.id);
         const qty = Number(it.qty);
         if (qty <= 0) continue;
-        if (Number(p.stock) < qty) throw new Error("Giacenza insufficiente: " + p.descr);
+        if (!ALLOW_NEGATIVE_STOCK && Number(p.stock) < qty) throw new Error("Giacenza insufficiente: " + p.descr);
         const line = Number(p.price) * qty;
         subtotal += line;
         resolved.push({ p, qty, line });

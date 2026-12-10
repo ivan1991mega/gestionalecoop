@@ -285,6 +285,7 @@
       <select class="cat" id="e-cat"><option value="">Tutte le categorie</option></select>
       <button class="btn sm brass" id="addprod">+ Nuovo prodotto</button>
       <button class="btn sm ghost" id="resetmag" title="Archivia tutti i prodotti (lo storico resta)">Svuota magazzino</button>
+      <button class="btn sm ghost" id="setall" title="Test: imposta la giacenza di tutti gli articoli">Imposta giacenze</button>
     </div>
     <div class="tablewrap"><table>
       <thead><tr><th>Codice</th><th>Descrizione</th><th>Categoria</th><th class="num">Costo €</th><th class="num">Prezzo €</th><th class="num">Giac.</th><th></th></tr></thead>
@@ -413,7 +414,12 @@ async function api(path,opts){
 let products=[], cart={};
 
 /* ---------- data ---------- */
-async function loadProducts(){products=await api("/api/products");fillCats();}
+let cfg={allowNegativeStock:false};
+async function loadProducts(){
+  products=await api("/api/products");
+  if(!cfg.loaded){cfg=await api("/api/config");cfg.loaded=true;}
+  fillCats();
+}
 async function loadReport(){
   try{const rp=await api("/api/report");
     $("#s-art").textContent=rp.stock.articoli;
@@ -483,7 +489,7 @@ function renderCassaProducts(){
   const list=products.filter(p=>(!cat||p.category===cat||p.category.startsWith(cat+" »"))&&(!q||NORM(p.descr).includes(q)||NORM(p.code).includes(q)||NORM(p.parent).includes(q)));
   const g=$("#c-grid");
   if(!list.length){g.innerHTML=`<div class="empty" style="grid-column:1/-1">Nessun articolo.</div>`;return;}
-  g.innerHTML=list.map(p=>{const out=Number(p.stock)<=0;
+  g.innerHTML=list.map(p=>{const out=!cfg.allowNegativeStock&&Number(p.stock)<=0;
     return `<button class="card" ${out?'disabled':''} data-add="${p.id}">
       <div class="nm">${esc(p.descr)}</div><div class="st">${out?'esaurito':'giac. '+fmtStock(p.stock)}</div>
       <div class="pr">${EUR(p.price)}</div></button>`;}).join("");
@@ -503,8 +509,9 @@ function renderCart(){
   $("#pay").disabled=ids.length===0;
   return{sub,disc,tot,cash,change};
 }
-function addToCart(id){const p=products.find(x=>x.id==id);if(!p||Number(p.stock)<=0)return;
-  const n=cart[id]||0;if(n>=p.stock){toast("Giacenza insufficiente per "+p.descr,true);return;}cart[id]=n+1;renderCart();}
+function addToCart(id){const p=products.find(x=>x.id==id);if(!p)return;
+  if(!cfg.allowNegativeStock&&Number(p.stock)<=0)return;
+  const n=cart[id]||0;if(!cfg.allowNegativeStock&&n>=p.stock){toast("Giacenza insufficiente per "+p.descr,true);return;}cart[id]=n+1;renderCart();}
 async function checkout(){
   const t=renderCart();if(!Object.keys(cart).length)return;
   if(!isNaN(t.cash)&&t.change<0){toast("Contanti insufficienti.",true);return;}
@@ -688,6 +695,18 @@ $("#resetmag").addEventListener("click", async () => {
   try {
     const r = await api("/api/reset", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({confirm:c})});
     toast("Magazzino svuotato: " + r.archived + " prodotti archiviati.");
+    await loadProducts(); await loadReport(); renderMag(); renderEdit(); renderCassaProducts();
+  } catch (e) { toast(e.message, true); }
+});
+$("#setall").addEventListener("click", async () => {
+  const v = prompt("Imposta la giacenza di TUTTI gli articoli attivi a quanti pezzi?", "100");
+  if (v === null) return;
+  const n = Number(String(v).replace(",", "."));
+  if (!isFinite(n)) { toast("Valore non valido.", true); return; }
+  if (!confirm("Imposto " + n + " pezzi a ogni articolo attivo. Continuo?")) return;
+  try {
+    const r = await api("/api/stock/set-all", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({value:n, confirm:"IMPOSTA TUTTO"})});
+    toast("Giacenze impostate a " + n + " su " + r.updated + " articoli.");
     await loadProducts(); await loadReport(); renderMag(); renderEdit(); renderCassaProducts();
   } catch (e) { toast(e.message, true); }
 });
