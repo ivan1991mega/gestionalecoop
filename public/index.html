@@ -285,7 +285,8 @@
       <select class="cat" id="e-cat"><option value="">Tutte le categorie</option></select>
       <button class="btn sm brass" id="addprod">+ Nuovo prodotto</button>
       <button class="btn sm ghost" id="resetmag" title="Archivia tutti i prodotti (lo storico resta)">Svuota magazzino</button>
-      <button class="btn sm ghost" id="setall" title="Test: imposta la giacenza di tutti gli articoli">Imposta giacenze</button>
+      <button class="btn sm ghost" id="stock100" title="Test: porta la giacenza di tutti gli articoli a 100">Tutte a 100</button>
+      <button class="btn sm ghost" id="stock0" title="Test: azzera la giacenza di tutti gli articoli (restano nel magazzino)">Azzera giacenze</button>
     </div>
     <div class="tablewrap"><table>
       <thead><tr><th>Codice</th><th>Descrizione</th><th>Categoria</th><th class="num">Costo €</th><th class="num">Prezzo €</th><th class="num">Giac.</th><th></th></tr></thead>
@@ -698,18 +699,16 @@ $("#resetmag").addEventListener("click", async () => {
     await loadProducts(); await loadReport(); renderMag(); renderEdit(); renderCassaProducts();
   } catch (e) { toast(e.message, true); }
 });
-$("#setall").addEventListener("click", async () => {
-  const v = prompt("Imposta la giacenza di TUTTI gli articoli attivi a quanti pezzi?", "100");
-  if (v === null) return;
-  const n = Number(String(v).replace(",", "."));
-  if (!isFinite(n)) { toast("Valore non valido.", true); return; }
-  if (!confirm("Imposto " + n + " pezzi a ogni articolo attivo. Continuo?")) return;
+async function setAllStock(n, label){
+  if(!confirm("Imposto la giacenza di tutti gli articoli attivi a "+n+" pezzi ("+label+"). Continuo?")) return;
   try {
     const r = await api("/api/stock/set-all", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({value:n, confirm:"IMPOSTA TUTTO"})});
-    toast("Giacenze impostate a " + n + " su " + r.updated + " articoli.");
+    toast("Giacenze impostate a "+n+" su "+r.updated+" articoli.");
     await loadProducts(); await loadReport(); renderMag(); renderEdit(); renderCassaProducts();
   } catch (e) { toast(e.message, true); }
-});
+}
+$("#stock100").addEventListener("click", () => setAllStock(100, "tutte a 100"));
+$("#stock0").addEventListener("click", () => setAllStock(0, "azzera"));
 $("#export-xls").addEventListener("click", async () => {
   const btn = $("#export-xls");
   btn.disabled = true; btn.textContent = "Scarico…";
