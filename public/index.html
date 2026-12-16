@@ -124,6 +124,7 @@
   .preview-paper .r .val{white-space:nowrap;font-weight:900}
   .preview-paper .it{margin:2px 0}
   .preview-paper .it .nm{word-break:break-word;overflow-wrap:anywhere;font-weight:bold}
+  .preview-paper .it .sz{font-size:14px;font-weight:900;letter-spacing:.4px;margin-top:1px}
   .preview-paper .tot{font-size:13px;font-weight:900}
   .preview-paper hr{border:none;border-top:1.5px solid #000;margin:4px 0}
   .preview-paper .sp{height:8mm}
@@ -183,6 +184,7 @@
     #printarea .r .val{white-space:nowrap;font-weight:900}
     #printarea .it{margin:2px 0}
     #printarea .it .nm{word-break:break-word;overflow-wrap:anywhere;font-weight:bold}
+    #printarea .it .sz{font-size:14px;font-weight:900;letter-spacing:.4px;margin-top:1px}
     #printarea .tot{font-size:13px;font-weight:900}
     #printarea hr{border:none;border-top:1.5px solid #000;margin:4px 0}
     #printarea .sp{height:8mm}                       /* spazio per lo strappo */
@@ -534,8 +536,10 @@ function buildReceiptHTML(sale){
   const ora=now.toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"});
   const rows=sale.items.map(l=>{
     const unit=Number(l.unit_price).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
+    const d=String(l.descr||""), k=d.lastIndexOf(" - ");
+    const nome=k>0?d.slice(0,k):d, taglia=k>0?d.slice(k+3):"";
     return `<div class="it">
-      <div class="nm">${esc(l.descr)}</div>
+      <div class="nm">${esc(nome)}</div>${taglia?`<div class="sz">Taglia ${esc(taglia)}</div>`:""}
       <div class="r"><span class="sm">${fmtStock(l.qty)} x ${unit}</span><span class="val">${EUR(l.line_total)}</span></div>
     </div>`;
   }).join("");
