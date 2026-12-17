@@ -291,6 +291,17 @@
       <button class="btn sm ghost" id="stock100" title="Test: porta la giacenza di tutti gli articoli a 100">Tutte a 100</button>
       <button class="btn sm ghost" id="stock0" title="Test: azzera la giacenza di tutti gli articoli (restano nel magazzino)">Azzera giacenze</button>
     </div>
+    <div class="bar" id="grouppanel" style="flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <label>Descrizione contiene<br><input id="g-descr" placeholder="es. specialit" style="width:160px"></label>
+      <label>Prezzo uguale a €<br><input id="g-price" placeholder="es. 0,80" style="width:90px"></label>
+      <span id="g-count" style="align-self:center;font-weight:600">0 articoli</span>
+      <label>Nuovo prezzo €<br><input id="g-newprice" placeholder="es. 1,00" style="width:90px"></label>
+      <label>Nuovo costo €<br><input id="g-newcost" style="width:90px"></label>
+      <label>Nuova categoria<br><input id="g-newcat" style="width:150px" list="catlist"></label>
+      <label>Nella descrizione sostituisci<br><input id="g-from" style="width:130px"></label>
+      <label>con<br><input id="g-to" style="width:130px"></label>
+      <button class="btn sm brass" id="g-apply">Applica ai selezionati</button>
+    </div>
     <div class="tablewrap"><table>
       <thead><tr><th>Codice</th><th>Descrizione</th><th>Categoria</th><th class="num">Costo €</th><th class="num">Prezzo €</th><th class="num">Giac.</th><th></th></tr></thead>
       <tbody id="e-body"></tbody>
@@ -462,9 +473,40 @@ function renderMag(){
 }
 
 /* ---------- modifica ---------- */
+function groupMatches(){
+  const d=($("#g-descr").value||"").trim().toLowerCase();
+  const pv=($("#g-price").value||"").trim().replace(",",".");
+  const pn=pv===""?null:Number(pv);
+  return products.filter(p=>(!d||(p.descr||"").toLowerCase().includes(d))&&
+    (pn===null||(isFinite(pn)&&Math.abs(Number(p.price)-pn)<0.005)));
+}
+async function applyGroup(){
+  const ids=groupMatches().map(p=>p.id);
+  if(!ids.length){toast("Nessun articolo selezionato.",true);return;}
+  const num=v=>Number(String(v).trim().replace(",","."));
+  const body={ids,confirm:"MODIFICA"};
+  const np=$("#g-newprice").value.trim(), nc=$("#g-newcost").value.trim();
+  const ncat=$("#g-newcat").value.trim(), from=$("#g-from").value, to=$("#g-to").value;
+  if(np!=="")body.price=num(np);
+  if(nc!=="")body.cost=num(nc);
+  if(ncat!=="")body.category=ncat;
+  if(from!=="")body.replace={from,to};
+  if(body.price===undefined&&body.cost===undefined&&!body.category&&!body.replace){toast("Scrivi almeno una modifica.",true);return;}
+  if(!confirm("Modifico "+ids.length+" articoli. Continuo?"))return;
+  try{
+    const r=await api("/api/products/bulk-update",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    toast("Modificati "+r.updated+" articoli.");
+    await loadProducts(); renderEdit(); renderMag(); renderCassaProducts(); loadReport();
+  }catch(e){toast(e.message,true);}
+}
+$("#g-descr").addEventListener("input",renderEdit);
+$("#g-price").addEventListener("input",renderEdit);
+$("#g-apply").addEventListener("click",applyGroup);
 function renderEdit(){
   const q=NORM($("#e-search").value),cat=$("#e-cat").value;
-  const list=products.filter(p=>(!cat||p.category===cat||p.category.startsWith(cat+" »"))&&(!q||NORM(p.descr).includes(q)||NORM(p.code).includes(q)||NORM(p.parent).includes(q)));
+  const gSet=new Set(groupMatches().map(p=>p.id));
+  $("#g-count").textContent=gSet.size+(gSet.size===1?" articolo":" articoli");
+  const list=products.filter(p=>gSet.has(p.id)&&(!cat||p.category===cat||p.category.startsWith(cat+" »"))&&(!q||NORM(p.descr).includes(q)||NORM(p.code).includes(q)||NORM(p.parent).includes(q)));
   const b=$("#e-body");
   if(!list.length){b.innerHTML=`<tr><td colspan="7" class="empty">Nessun prodotto.</td></tr>`;return;}
   b.innerHTML=list.map(p=>`<tr data-id="${p.id}">

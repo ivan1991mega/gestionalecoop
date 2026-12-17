@@ -163,6 +163,40 @@ app.post("/api/stock/set-all", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* ---------------- modifica di gruppo ----------------
+   Applica le modifiche indicate solo ai prodotti attivi con gli id dati.
+   Ogni campo è facoltativo: se manca, resta com'è. Una sola UPDATE, quindi atomica. */
+app.post("/api/products/bulk-update", async (req, res) => {
+  const b = req.body || {};
+  if (b.confirm !== "MODIFICA") return res.status(400).json({ error: "Conferma non valida" });
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(Number).filter(Number.isInteger);
+  if (!ids.length) return res.status(400).json({ error: "Nessun articolo selezionato" });
+  const num = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
+  const price = b.price === undefined ? null : num(b.price);
+  const cost = b.cost === undefined ? null : num(b.cost);
+  if ((b.price !== undefined && price === null) || (b.cost !== undefined && cost === null)) {
+    return res.status(400).json({ error: "Prezzo o costo non validi" });
+  }
+  const category = typeof b.category === "string" && b.category.trim() ? b.category.trim() : null;
+  const rep = b.replace && typeof b.replace.from === "string" && b.replace.from !== ""
+    ? { from: b.replace.from, to: String(b.replace.to ?? "") } : null;
+  if (price === null && cost === null && !category && !rep) {
+    return res.status(400).json({ error: "Nessuna modifica indicata" });
+  }
+  try {
+    const r = await query(
+      `UPDATE products SET
+         price = COALESCE($1::numeric, price),
+         cost = COALESCE($2::numeric, cost),
+         category = COALESCE($3::text, category),
+         descr = CASE WHEN $4::text IS NULL THEN descr ELSE replace(descr, $4::text, $5::text) END,
+         updated_at = now()
+       WHERE id = ANY($6::int[]) AND archived = FALSE`,
+      [price, cost, category, rep ? rep.from : null, rep ? rep.to : null, ids]);
+    res.json({ updated: r.rowCount });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 /* ---------------- prodotti ---------------- */
 app.get("/api/products", async (_req, res) => {
   const r = await query(
